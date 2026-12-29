@@ -1,2 +1,5 @@
-Flask
+Flask>=3.1,<4
 gunicorn
+SQLAlchemy>=2,<3
+psycopg[binary]>=3.2,<4
+Flask-Limiter>=3,<5

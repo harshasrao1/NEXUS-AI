@@ -1,0 +1,1 @@
+{"rewrites":[{"source":"/api/:path*","destination":"https://nexus-ai-1-f8z7.onrender.com/api/:path*"}]} 

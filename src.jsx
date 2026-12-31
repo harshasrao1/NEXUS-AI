@@ -51,6 +51,7 @@ const THEMES={
  cherry:{name:'Cherry Blossom',accent:'#f9a8d4',orb1:'#f9a8d468',orb2:'#db2777cc'},
  slate:{name:'Steel Slate',accent:'#94a3b8',orb1:'#94a3b868',orb2:'#475569cc'},
 }
+const hosted=location.hostname.endsWith('.vercel.app')
 const CLOUD_PROVIDERS={
  gemini:{name:'Google Gemini API (cloud + vision)',models:['gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash'],placeholder:'AIza...'},
  groq:{name:'Groq (fast cloud)',models:['llama-3.3-70b-versatile','llama-3.1-8b-instant','meta-llama/llama-4-scout-17b-16e-instruct'],placeholder:'gsk_...'},
@@ -109,6 +110,7 @@ function ActivityTrace({steps=[],metrics,live=false,stage='',elapsed=0}){
 }
 function loadPreferences(){
  const defaults={model:'qwen2.5:1.5b',provider:'ollama',theme:'cyan',geminiKey:'',geminiModel:'gemini-2.5-flash',keys:{},cloudModels:{},rate:170,lang:'',voice:'',web:true}
+ if(hosted)return {...defaults,provider:'openrouter',cloudModels:{openrouter:'openrouter/free'},web:false,audio:false}
  try{
   const saved=JSON.parse(localStorage.getItem('nexus')||'{}')
   if(saved && typeof saved.model==='string')return {...defaults,...saved}
@@ -120,6 +122,7 @@ function App({user,onLogout,cfg,setCfg}){
  function pref(k,v){
   set(prev=>{
    const n={...prev,[k]:v}
+   if(hosted)return n
    try{localStorage.setItem('nexus',JSON.stringify(n))}
    catch{E('Settings will only last for this session.')}
    return n
@@ -325,6 +328,7 @@ function App({user,onLogout,cfg,setCfg}){
  }
  async function send(input=draft,retry=false,opts={}){
   const text=input.trim();if(!text||job.current)return
+  if(hosted&&!modelReady){go('Settings');E('Enter an OpenRouter API key to send messages.');return}
   if(/^(cancel|stop|stop speaking)$/i.test(text)){cancel();T('');return}
   const app=sys.apps?.find(n=>text.toLowerCase()==='open '+n.toLowerCase())
   if(app){T('');return launch(app)}
@@ -378,7 +382,7 @@ function App({user,onLogout,cfg,setCfg}){
    await refresh();if(ctrl.signal.aborted)return
    A([]);setLiveStage('');setLiveSteps([]);setLiveOverview(null)
    if(cnow.audio||liveModeRef.current)await speak(answer)
-  }catch(e){if(!ctrl.signal.aborted){fail(e);await refresh().catch(fail);A([]);setLiveStage('');setLiveSteps([]);setLiveOverview(null)}}
+  }catch(e){if(!ctrl.signal.aborted){if(hosted)T(text);fail(e);await refresh().catch(fail);A([]);setLiveStage('');setLiveSteps([]);setLiveOverview(null)}}
   finally{if(job.current===ctrl){job.current=null;S('Idle')}}
  }
  latest.current=send
@@ -507,7 +511,7 @@ function App({user,onLogout,cfg,setCfg}){
  {!rows.length?<div className="hero">
  <Orb theme={activeTheme}/><div className="tracking-[.23em] text-xs accent">NEXUS AI</div>
  <h2>How can I help you?</h2>
- <p>{modelReady?(cfg.web?'Live web, Wikipedia, news & real-time monitoring ready':'Local intelligence • Offline mode'):(cfg.provider==='ollama'?'Connect or install a local model in Settings to start chatting.':`Enter your ${CLOUD_PROVIDERS[cfg.provider]?.name||cfg.provider} API key in Settings to start.`)}</p>
+ <p>{hosted?(modelReady?'Text chat · OpenRouter Free':'Open Settings to enter an OpenRouter key.'):modelReady?(cfg.web?'Live web, Wikipedia, news & real-time monitoring ready':'Local intelligence • Offline mode'):(cfg.provider==='ollama'?'Connect or install a local model in Settings to start chatting.':`Enter your ${CLOUD_PROVIDERS[cfg.provider]?.name||cfg.provider} API key in Settings to start.`)}</p>
  <div className="flex flex-wrap justify-center gap-2 mt-6">{[[Lightbulb,'Explain a topic','Explain how '],[Code2,'Write code','Write a Python function that '],[Languages,'Translate','Translate into Hindi: '],[Activity,'Check PC health','__PC__']].map(([Icon,n,v])=><button key={n} onClick={()=>v==='__PC__'?askAboutPC():T(v)}><Icon/>{n}</button>)}</div>
  </div>:<article>{rows.map((m,i)=><div key={i} className={m.role}>{m.role==='assistant'?<><b><Orbit/>NEXUS AI<button disabled={busy} onClick={()=>speak(m.content)}><Volume2/></button></b>
  <ActivityTrace steps={m.steps} metrics={m.metrics}/>
@@ -547,7 +551,7 @@ function App({user,onLogout,cfg,setCfg}){
  <textarea aria-label="Message" rows="2" value={draft} disabled={busy&&!mic} placeholder="Ask Nexus anything…" onChange={e=>T(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!busy){e.preventDefault();send()}}}/>
  <button title="Start or finish recording" disabled={busy&&!mic} className={mic?'selected':''} onClick={()=>mic?rec.current?.(true):listen()}><Mic/></button>
  <button className="primary" title={busy?'Cancel':'Send'} onClick={()=>{if(busy){W(false);setLiveMode(false);cancel()}else send()}}>{busy?<Square/>:<ArrowUp/>}</button>
- </div><p className="text-center text-xs mt-3">{task} · {liveMode?'Live hands-free':wake?'Wake word enabled':'Push to talk'} · {cfg.provider==='gemini'?'Gemini API':'Local Ollama'}</p></div></>:<section className="overflow-auto"><article>
+ </div><p className="text-center text-xs mt-3">{task} · {liveMode?'Live hands-free':wake?'Wake word enabled':'Push to talk'} · {hosted?'OpenRouter Free':cfg.provider==='gemini'?'Gemini API':'Local Ollama'}</p></div></>:<section className="overflow-auto"><article>
 {page==='Monitor'?<>
  <div className="mon-head">
   <div><h2>Real-time Monitor</h2><p>{mon?`Live telemetry · Updated ${mon.timestamp} · Uptime ${fmtUptime(mon.uptime_sec)}`:'Connecting to system telemetry…'}</p></div>
@@ -596,6 +600,7 @@ function App({user,onLogout,cfg,setCfg}){
 </div>
 <label>Light mode<input type="checkbox" checked={!!cfg.light} onChange={e=>pref('light',e.target.checked)}/></label>
 <h2>AI Provider &amp; Models</h2>
+{hosted?<><h3>Text chat · OpenRouter Free</h3><p>Messages are saved to your account. Your recent conversation goes to OpenRouter and its selected model provider.</p><a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">Get an OpenRouter key ↗</a><label>OpenRouter API key<input type="password" autoComplete="off" placeholder="sk-or-…" value={cfg.keys.openrouter||''} onChange={e=>pref('keys',{openrouter:e.target.value})}/></label><p>The key passes through the backend and is cleared on refresh or logout.</p><button className="primary" disabled={!modelReady} onClick={()=>go('Assistant')}>Back to chat</button></>:<>
 <label>AI Provider<select value={cfg.provider} onChange={e=>pref('provider',e.target.value)}>
  <option value="ollama">Ollama (local &amp; offline)</option>
  {Object.entries(CLOUD_PROVIDERS).map(([id,info])=><option key={id} value={id}>{info.name}</option>)}
@@ -625,6 +630,7 @@ function App({user,onLogout,cfg,setCfg}){
 </>}
 <label>Search web, Wikipedia, news &amp; weather<input type="checkbox" checked={!!cfg.web} onChange={e=>pref('web',e.target.checked)}/></label>
 <p>When enabled, NEXUS looks up live Wikipedia, DuckDuckGo Instant Answer, Google News, and Open-Meteo weather (no API key needed) and cites sources under each reply.</p>
+</>}
 <h2>Voice</h2>
 <label>Recognition<select value={cfg.lang} onChange={e=>pref('lang',e.target.value)}><option value="">Automatic</option><option value="en">English</option><option value="hi">Hindi</option><option value="kn">Kannada</option></select></label>
 <label>Windows voice<select value={cfg.voice} onChange={e=>pref('voice',e.target.value)}><option value="">System default</option>{voices.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
@@ -685,7 +691,7 @@ function LoginPage({hasUsers,onAuth,cfg}){
    </label>
    <label className="auth-field">
     <Lock size={16}/>
-    <input type={showPw?'text':'password'} autoComplete={mode==='login'?'current-password':'new-password'} placeholder="Password (4+ chars)" value={password} onChange={e=>setPassword(e.target.value)} required/>
+    <input type={showPw?'text':'password'} autoComplete={mode==='login'?'current-password':'new-password'} placeholder="Password (12+ chars)" value={password} onChange={e=>setPassword(e.target.value)} required/>
     <button type="button" className="auth-eye" onClick={()=>setShowPw(!showPw)}>{showPw?'Hide':'Show'}</button>
    </label>
    <button className="primary auth-submit" type="submit" disabled={busy}>{busy?'Please wait…':(mode==='login'?'Sign in':'Create account')}</button>
@@ -701,6 +707,7 @@ function Root(){
  },[])
  async function logout(){
   await api('auth/logout',{}).catch(()=>{})
+  if(hosted)setCfg(loadPreferences())
   setAuth(prev=>({loading:false,user:null,hasUsers:true}))
  }
  const activeTheme=THEMES[cfg.theme]?cfg.theme:'cyan'
